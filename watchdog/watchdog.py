@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import json
+import base64
 import socket
 import urllib.request
 import urllib.parse
@@ -99,7 +100,7 @@ WATCHDOG_CONFIG_FILE = os.path.join(SNAPSHOTS_DIR, "watchdog_config.json")
 
 def load_local_config():
     """Loads locally persisted watchdog config from SNAPSHOTS_DIR if present."""
-    global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE
+    global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE, ALERT_COOLDOWN_SEC, WATCH_ONLY_WHILE_PRINTING
     if not os.path.exists(WATCHDOG_CONFIG_FILE):
         return False
     try:
@@ -113,7 +114,11 @@ def load_local_config():
             CHECK_INTERVAL_SEC = int(data["check_interval_sec"])
         if "auto_pause_enabled" in data and data["auto_pause_enabled"] is not None:
             AUTO_PAUSE_ON_FAILURE = bool(data["auto_pause_enabled"])
-        print(f"[⚙️ Config Loaded: Local File] Threshold: {CONFIDENCE_THRESHOLD}, Consecutive: {CONSECUTIVE_REQUIRED}, Interval: {CHECK_INTERVAL_SEC}s, Auto-Pause: {AUTO_PAUSE_ON_FAILURE}", flush=True)
+        if "alert_cooldown_sec" in data and data["alert_cooldown_sec"] is not None:
+            ALERT_COOLDOWN_SEC = int(data["alert_cooldown_sec"])
+        if "watch_only_while_printing" in data and data["watch_only_while_printing"] is not None:
+            WATCH_ONLY_WHILE_PRINTING = bool(data["watch_only_while_printing"])
+        print(f"[⚙️ Config Loaded: Local File] Threshold: {CONFIDENCE_THRESHOLD}, Consecutive: {CONSECUTIVE_REQUIRED}, Interval: {CHECK_INTERVAL_SEC}s, Cooldown: {ALERT_COOLDOWN_SEC}s, Auto-Pause: {AUTO_PAUSE_ON_FAILURE}", flush=True)
         return True
     except Exception as e:
         print(f"[!] Warning: Could not read {WATCHDOG_CONFIG_FILE}: {e}", flush=True)
@@ -129,6 +134,8 @@ def save_local_config():
             "consecutive_required": CONSECUTIVE_REQUIRED,
             "check_interval_sec": CHECK_INTERVAL_SEC,
             "auto_pause_enabled": AUTO_PAUSE_ON_FAILURE,
+            "alert_cooldown_sec": ALERT_COOLDOWN_SEC,
+            "watch_only_while_printing": WATCH_ONLY_WHILE_PRINTING,
             "updated_at": datetime.utcnow().isoformat(),
         }
         with open(WATCHDOG_CONFIG_FILE, "w", encoding="utf-8") as f:
@@ -139,7 +146,7 @@ def save_local_config():
 
 def fetch_and_apply_remote_config():
     """Fetches saved Watchdog configuration from YourPrinter backend (/api/watchdog/config)."""
-    global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE
+    global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE, ALERT_COOLDOWN_SEC, WATCH_ONLY_WHILE_PRINTING
     if not FLASHFORGE_UI_URL:
         return False
 
@@ -172,6 +179,16 @@ def fetch_and_apply_remote_config():
                         if new_ap != AUTO_PAUSE_ON_FAILURE:
                             AUTO_PAUSE_ON_FAILURE = new_ap
                             changed = True
+                    if "alert_cooldown_sec" in cfg and cfg["alert_cooldown_sec"] is not None:
+                        new_cd = int(cfg["alert_cooldown_sec"])
+                        if new_cd != ALERT_COOLDOWN_SEC:
+                            ALERT_COOLDOWN_SEC = new_cd
+                            changed = True
+                    if "watch_only_while_printing" in cfg and cfg["watch_only_while_printing"] is not None:
+                        new_wo = bool(cfg["watch_only_while_printing"])
+                        if new_wo != WATCH_ONLY_WHILE_PRINTING:
+                            WATCH_ONLY_WHILE_PRINTING = new_wo
+                            changed = True
 
                     if changed:
                         with state_lock:
@@ -182,7 +199,7 @@ def fetch_and_apply_remote_config():
                                 t["check_interval_sec"] = CHECK_INTERVAL_SEC
                         update_aggregate_state()
                         save_local_config()
-                        print(f"[⚙️ Config Synced from WebUI] Threshold: {CONFIDENCE_THRESHOLD}, Consecutive: {CONSECUTIVE_REQUIRED}, Interval: {CHECK_INTERVAL_SEC}s, Auto-Pause: {AUTO_PAUSE_ON_FAILURE}", flush=True)
+                        print(f"[⚙️ Config Synced from WebUI] Threshold: {CONFIDENCE_THRESHOLD}, Consecutive: {CONSECUTIVE_REQUIRED}, Interval: {CHECK_INTERVAL_SEC}s, Cooldown: {ALERT_COOLDOWN_SEC}s, Auto-Pause: {AUTO_PAUSE_ON_FAILURE}", flush=True)
                     return True
     except Exception:
         pass
@@ -394,14 +411,22 @@ def list_snapshots(folder, filter_slug=None):
 
 _last_webhook_fetch = 0
 _cached_webui_webhook = None
+_webui_discord_policy = {
+    "connected": False,
+    "enabled": False,
+    "webhookUrl": "",
+    "includeCameraSnapshots": True,
+    "notifyOnAiAlert": True,
+    "notifyOnAiResolved": True,
+    "notifyOnWatchdogStartup": False,
+}
 
 
-def get_effective_discord_webhook():
-    """Returns the active Discord webhook URL, resolving from WebUI settings first, then environment."""
-    global DISCORD_WEBHOOK, _last_webhook_fetch, _cached_webui_webhook
+def _refresh_webui_discord_config():
+    """Fetch Discord notification settings from WebUI /api/notifications/discord (cached 10s)."""
+    global _last_webhook_fetch, _cached_webui_webhook, _webui_discord_policy
     now = time.time()
 
-    # Query WebUI notification endpoint every 10 seconds for dynamic updates
     if now - _last_webhook_fetch > 10:
         _last_webhook_fetch = now
         try:
@@ -410,16 +435,36 @@ def get_effective_discord_webhook():
             with urllib.request.urlopen(req, timeout=3) as resp:
                 if resp.status == 200:
                     data = json.loads(resp.read().decode('utf-8', errors='ignore'))
-                    wh = (data.get("webhookUrl") or "").strip()
-                    if wh and wh.startswith("http"):
-                        _cached_webui_webhook = wh
-                    elif data.get("success"):
-                        _cached_webui_webhook = ""  # Explicitly cleared in WebUI
+                    if data.get("success"):
+                        wh = (data.get("webhookUrl") or "").strip()
+                        _cached_webui_webhook = wh if wh.startswith("http") else ""
+                        _webui_discord_policy = {
+                            "connected": True,
+                            "enabled": bool(data.get("enabled", False)),
+                            "webhookUrl": _cached_webui_webhook,
+                            "includeCameraSnapshots": bool(data.get("includeCameraSnapshots", True)),
+                            "notifyOnAiAlert": bool(data.get("notifyOnAiAlert", True)),
+                            "notifyOnAiResolved": bool(data.get("notifyOnAiResolved", True)),
+                            "notifyOnWatchdogStartup": bool(data.get("notifyOnWatchdogStartup", False)),
+                        }
         except Exception:
             pass
 
-    if _cached_webui_webhook:
-        return _cached_webui_webhook
+
+def get_effective_discord_webhook():
+    """Returns the active Discord webhook URL, resolving from WebUI settings first, then environment."""
+    global DISCORD_WEBHOOK
+    _refresh_webui_discord_config()
+
+    if _webui_discord_policy["connected"]:
+        if not _webui_discord_policy["enabled"]:
+            return ""
+        if _webui_discord_policy["webhookUrl"]:
+            return _webui_discord_policy["webhookUrl"]
+        # WebUI is active and enabled; only fall back to env DISCORD_WEBHOOK if WebUI has none configured
+        if DISCORD_WEBHOOK and DISCORD_WEBHOOK.strip():
+            return DISCORD_WEBHOOK.strip()
+        return ""
 
     if DISCORD_WEBHOOK and DISCORD_WEBHOOK.strip():
         return DISCORD_WEBHOOK.strip()
@@ -427,15 +472,83 @@ def get_effective_discord_webhook():
     return ""
 
 
-def send_discord_alert(title, description, color, image_bytes=None, is_alert=False, printer_name=None):
+def should_send_discord_event(event_key):
+    """Gate watchdog alerts against WebUI Discord settings so YourPrinter handles print lifecycle events without duplicates."""
+    _refresh_webui_discord_config()
+    if _webui_discord_policy["connected"]:
+        if not _webui_discord_policy["enabled"]:
+            return False
+        if event_key in ("print_start", "print_progress", "print_pause", "print_resume", "print_complete"):
+            return False
+        if event_key == "startup":
+            return _webui_discord_policy["notifyOnWatchdogStartup"]
+        if event_key == "ai_alert":
+            return _webui_discord_policy["notifyOnAiAlert"]
+        if event_key == "ai_resolved":
+            return _webui_discord_policy["notifyOnAiResolved"]
+        return True
+
+    fallback_map = {
+        "startup": SEND_STARTUP_ALERT,
+        "print_start": SEND_PRINT_START_ALERT,
+        "print_progress": SEND_PRINT_PROGRESS_ALERT,
+        "print_pause": SEND_PRINT_PAUSE_ALERT,
+        "print_resume": SEND_PRINT_RESUME_ALERT,
+        "print_complete": SEND_PRINT_COMPLETE_ALERT,
+        "ai_alert": True,
+        "ai_resolved": SEND_RESOLVED_ALERT,
+    }
+    return fallback_map.get(event_key, True)
+
+
+def send_discord_alert(title, description, color, image_bytes=None, is_alert=False, printer_name=None, event_key=None):
     """Sends a clean embed message to the configured Discord webhook."""
+    if event_key and not should_send_discord_event(event_key):
+        return
+
     webhook_url = get_effective_discord_webhook()
     if not webhook_url:
         now = time.time()
         if now - getattr(send_discord_alert, "_last_missing_log", 0) > 120:
             send_discord_alert._last_missing_log = now
-            print(f"[⚠️ Discord] Notice: Alert '{title}' not delivered (no DISCORD_WEBHOOK configured in .env or WebUI)", flush=True)
+            print(f"[⚠️ Discord] Notice: Alert '{title}' not delivered (Discord disabled or no webhook configured)", flush=True)
         return
+
+    if _webui_discord_policy["connected"] and not _webui_discord_policy["includeCameraSnapshots"]:
+        image_bytes = None
+
+
+def relay_watchdog_event(event_type, printer_name=None, printer_model="", job_name="", layer="", confidence=0.0, auto_paused=False, printer_count=0, printer_names=None, image_bytes=None, context_id=""):
+    """Relay AI Guard events to YourPrinter's unified DiscordNotificationService (/api/watchdog/events)."""
+    if not FLASHFORGE_UI_URL:
+        return False
+
+    url = f"{FLASHFORGE_UI_URL.rstrip('/')}/api/watchdog/events"
+    payload = {
+        "type": event_type,
+        "printerName": printer_name or PRINTER_NAME,
+        "printerModel": printer_model or "",
+        "jobName": job_name or "",
+        "layer": layer or "",
+        "confidence": confidence,
+        "autoPaused": bool(auto_paused),
+        "printerCount": printer_count,
+        "printerNames": printer_names or [],
+        "contextId": context_id or "",
+    }
+    if image_bytes:
+        payload["imageBase64"] = base64.b64encode(image_bytes).decode("ascii")
+
+    try:
+        resp = requests.post(url, json=payload, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            print(f"[+] Relayed watchdog {event_type} event to YourPrinter (delivered={data.get('delivered')})", flush=True)
+            return True
+        print(f"[!] Watchdog event relay HTTP {resp.status_code}", flush=True)
+    except Exception as err:
+        print(f"[!] Watchdog event relay failed ({err})", flush=True)
+    return False
 
     pname = printer_name or PRINTER_NAME
     payload = {
@@ -737,6 +850,8 @@ def tracker_to_public_status(t):
         "printer_model": t.get("model", ""),
         "context_id": t.get("context_id", ""),
         "check_interval_sec": t.get("check_interval_sec", CHECK_INTERVAL_SEC),
+        "alert_cooldown_sec": ALERT_COOLDOWN_SEC,
+        "watch_only_while_printing": WATCH_ONLY_WHILE_PRINTING,
     }
 
 
@@ -791,6 +906,8 @@ def update_aggregate_state():
             "total_failures_detected": sum(t.get("total_failures_detected", 0) for t in trackers),
             "printer_status": primary.get("printer_status", "idle"),
             "check_interval_sec": CHECK_INTERVAL_SEC,
+            "alert_cooldown_sec": ALERT_COOLDOWN_SEC,
+            "watch_only_while_printing": WATCH_ONLY_WHILE_PRINTING,
             "printers": public_printers,
         })
 
@@ -967,7 +1084,7 @@ class WatchdogAPIHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
-        global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE
+        global CONFIDENCE_THRESHOLD, CONSECUTIVE_REQUIRED, CHECK_INTERVAL_SEC, AUTO_PAUSE_ON_FAILURE, ALERT_COOLDOWN_SEC, WATCH_ONLY_WHILE_PRINTING
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip('/')
 
@@ -983,6 +1100,10 @@ class WatchdogAPIHandler(http.server.BaseHTTPRequestHandler):
                     AUTO_PAUSE_ON_FAILURE = bool(body["auto_pause_enabled"])
                 if "check_interval_sec" in body:
                     CHECK_INTERVAL_SEC = int(body["check_interval_sec"])
+                if "alert_cooldown_sec" in body:
+                    ALERT_COOLDOWN_SEC = int(body["alert_cooldown_sec"])
+                if "watch_only_while_printing" in body:
+                    WATCH_ONLY_WHILE_PRINTING = bool(body["watch_only_while_printing"])
 
                 with state_lock:
                     for t in printer_trackers.values():
@@ -1120,13 +1241,20 @@ def main():
 
     print(f"[+] Initial fleet discovered: {len(discovered_names)} printer(s) ({', '.join(discovered_names)})", flush=True)
 
-    if SEND_STARTUP_ALERT:
+    relayed_startup = relay_watchdog_event(
+        "startup",
+        printer_name=f"Fleet ({len(discovered_names)})",
+        printer_count=len(discovered_names),
+        printer_names=discovered_names,
+    )
+    if not relayed_startup and (SEND_STARTUP_ALERT or should_send_discord_event("startup")):
         names_str = ", ".join(discovered_names) if discovered_names else PRINTER_NAME
         send_discord_alert(
             title="🟢 Watchdog Online",
             description=f"AI failure monitoring active for **{len(discovered_names)} printer(s)**: `{names_str}`.",
             color=0x00FF00,
-            printer_name=f"Fleet ({len(discovered_names)})"
+            printer_name=f"Fleet ({len(discovered_names)})",
+            event_key="startup"
         )
 
     last_fleet_sync = time.time()
@@ -1241,7 +1369,8 @@ def main():
                                     title=f"🎉 Print Complete: {clean_name}",
                                     description=f"Completed in **{duration_min} min** on **{printer_name}**.",
                                     color=0x00AAFF,
-                                    printer_name=printer_name
+                                    printer_name=printer_name,
+                                    event_key="print_complete"
                                 )
                         else:
                             print(f"[🛑] {printer_name}: Print stopped ({raw_state}, {progress_pct}%). Deactivating camera.", flush=True)
@@ -1250,7 +1379,8 @@ def main():
                                     title=f"🛑 Print Stopped: {clean_name}",
                                     description=f"Stopped at **{progress_pct}%** (Layer {layer_str}) on **{printer_name}**.",
                                     color=0xF39C12,
-                                    printer_name=printer_name
+                                    printer_name=printer_name,
+                                    event_key="print_complete"
                                 )
 
                         tracker["last_state"] = "idle"
@@ -1261,9 +1391,10 @@ def main():
                         tracker["auto_pause_alerted"] = False
                         tracker["confidence"] = 0.0
 
-                    continue
+                    if WATCH_ONLY_WHILE_PRINTING or not tracker.get("is_connected", True):
+                        continue
 
-                elif current_state == "paused":
+                if current_state == "paused":
                     tracker["state"] = "paused"
                     tracker["consecutive_failures"] = 0
                     if last_state == "printing":
@@ -1274,54 +1405,58 @@ def main():
                                 title=f"⏸️ Print Paused: {clean_name}",
                                 description=f"Paused at **{progress_pct}%** (Layer {layer_str}) on **{printer_name}**.",
                                 color=0xF1C40F,
-                                printer_name=printer_name
+                                printer_name=printer_name,
+                                event_key="print_pause"
                             )
                     tracker["last_state"] = "paused"
                     continue
 
-                elif current_state == "printing":
-                    clean_name = clean_job_name(job_filename or last_filename)
-                    if job_filename:
-                        tracker["last_filename"] = job_filename
-                    tracker["active_job"] = job_filename
-                    tracker["layer"] = layer_str
+                if current_state == "printing" or (current_state == "idle" and not WATCH_ONLY_WHILE_PRINTING):
+                    clean_name = clean_job_name(job_filename or last_filename or printer_name)
+                    if current_state == "printing":
+                        if job_filename:
+                            tracker["last_filename"] = job_filename
+                        tracker["active_job"] = job_filename
+                        tracker["layer"] = layer_str
 
-                    if last_state == "idle":
-                        print(f"[🔥] {printer_name}: Active print detected ({raw_state})! Opening camera stream and starting Darknet inference...", flush=True)
-                        tracker["notified_milestones"].clear()
-                        # If watchdog started up mid-print, record already passed milestones without alerting
-                        if progress_pct < 95:
-                            tracker["notified_milestones"] = {m for m in (25, 50, 75) if progress_pct >= m}
-                        if SEND_PRINT_START_ALERT:
-                            send_discord_alert(
-                                title=f"▶️ Print Started: {clean_name}",
-                                description=(
-                                    f"• **Printer:** `{printer_name}` ({printer_model})\n"
-                                    f"• **Layers:** `{layer_str}`\n"
-                                    f"• **Nozzle:** `{nozzle_temp}°C` | **Bed:** `{bed_temp}°C`\n"
-                                    f"• **AI Guard:** Active"
-                                ),
-                                color=0x3498DB,
-                                printer_name=printer_name
-                            )
-                        tracker["last_state"] = "printing"
-                        tracker["auto_pause_triggered"] = False
-                        tracker["auto_pause_alerted"] = False
+                        if last_state == "idle":
+                            print(f"[🔥] {printer_name}: Active print detected ({raw_state})! Opening camera stream and starting Darknet inference...", flush=True)
+                            tracker["notified_milestones"].clear()
+                            # If watchdog started up mid-print, record already passed milestones without alerting
+                            if progress_pct < 95:
+                                tracker["notified_milestones"] = {m for m in (25, 50, 75) if progress_pct >= m}
+                            if SEND_PRINT_START_ALERT:
+                                send_discord_alert(
+                                    title=f"▶️ Print Started: {clean_name}",
+                                    description=(
+                                        f"• **Printer:** `{printer_name}` ({printer_model})\n"
+                                        f"• **Layers:** `{layer_str}`\n"
+                                        f"• **Nozzle:** `{nozzle_temp}°C` | **Bed:** `{bed_temp}°C`\n"
+                                        f"• **AI Guard:** Active"
+                                    ),
+                                    color=0x3498DB,
+                                    printer_name=printer_name,
+                                    event_key="print_start"
+                                )
+                            tracker["last_state"] = "printing"
+                            tracker["auto_pause_triggered"] = False
+                            tracker["auto_pause_alerted"] = False
 
-                    elif last_state == "paused":
-                        print(f"[▶️] {printer_name}: Print resumed! Resuming Darknet inference...", flush=True)
-                        if SEND_PRINT_RESUME_ALERT:
-                            send_discord_alert(
-                                title=f"▶️ Print Resumed: {clean_name}",
-                                description=f"Resumed at **{progress_pct}%** on **{printer_name}**.",
-                                color=0x2ECC71,
-                                printer_name=printer_name
-                            )
-                        tracker["last_state"] = "printing"
-                        tracker["auto_pause_triggered"] = False
-                        tracker["auto_pause_alerted"] = False
-                        tracker["consecutive_failures"] = 0
-                        tracker["was_in_failure_state"] = False
+                        elif last_state == "paused":
+                            print(f"[▶️] {printer_name}: Print resumed! Resuming Darknet inference...", flush=True)
+                            if SEND_PRINT_RESUME_ALERT:
+                                send_discord_alert(
+                                    title=f"▶️ Print Resumed: {clean_name}",
+                                    description=f"Resumed at **{progress_pct}%** on **{printer_name}**.",
+                                    color=0x2ECC71,
+                                    printer_name=printer_name,
+                                    event_key="print_resume"
+                                )
+                            tracker["last_state"] = "printing"
+                            tracker["auto_pause_triggered"] = False
+                            tracker["auto_pause_alerted"] = False
+                            tracker["consecutive_failures"] = 0
+                            tracker["was_in_failure_state"] = False
 
                     # 2. Capture camera frame for this printer
                     jpg = capture_printer_frame(tracker)
@@ -1357,7 +1492,8 @@ def main():
                                         description=f"• **Printer:** `{printer_name}`\n• **Overall Progress:** `{progress_pct}%` (Layer {layer_str})\n• **Elapsed:** `{duration_min}m`",
                                         color=m_color,
                                         image_bytes=jpg,
-                                        printer_name=printer_name
+                                        printer_name=printer_name,
+                                        event_key="print_progress"
                                     )
 
                     img_array = np.frombuffer(jpg, dtype=np.uint8)
@@ -1450,22 +1586,35 @@ def main():
                                         tracker["last_state"] = "paused"
 
                                 if time_since_last_alert >= ALERT_COOLDOWN_SEC:
-                                    print(f"[🚨] {printer_name}: Sending rate-limited Discord alert...", flush=True)
-                                    pause_note = "\n• **Action:** Print Safely Auto-Paused" if AUTO_PAUSE_ON_FAILURE else ""
-                                    send_discord_alert(
-                                        title=f"🚨 Issue Detected: {clean_name}",
-                                        description=(
-                                            f"Potential failure detected (**{max_conf * 100:.0f}% confidence**).\n"
-                                            f"• **Printer:** `{printer_name}` ({printer_model})\n"
-                                            f"• **Layer:** `{layer_str}`"
-                                            f"{pause_note}\n"
-                                            f"Please inspect your print chamber!"
-                                        ),
-                                        color=0xFF0000,
+                                    print(f"[🚨] {printer_name}: Sending rate-limited AI Guard alert...", flush=True)
+                                    relayed_alert = relay_watchdog_event(
+                                        "ai_alert",
+                                        printer_name=printer_name,
+                                        printer_model=printer_model,
+                                        job_name=clean_name,
+                                        layer=layer_str,
+                                        confidence=max_conf,
+                                        auto_paused=AUTO_PAUSE_ON_FAILURE,
                                         image_bytes=annotated_bytes,
-                                        is_alert=True,
-                                        printer_name=printer_name
+                                        context_id=tracker.get("context_id", ""),
                                     )
+                                    if not relayed_alert:
+                                        pause_note = "\n• **Action:** Print Safely Auto-Paused" if AUTO_PAUSE_ON_FAILURE else ""
+                                        send_discord_alert(
+                                            title=f"🚨 Issue Detected: {clean_name}",
+                                            description=(
+                                                f"Potential failure detected (**{max_conf * 100:.0f}% confidence**).\n"
+                                                f"• **Printer:** `{printer_name}` ({printer_model})\n"
+                                                f"• **Layer:** `{layer_str}`"
+                                                f"{pause_note}\n"
+                                                f"Please inspect your print chamber!"
+                                            ),
+                                            color=0xFF0000,
+                                            image_bytes=annotated_bytes,
+                                            is_alert=True,
+                                            printer_name=printer_name,
+                                            event_key="ai_alert"
+                                        )
                                     tracker["last_alert_time"] = now_t
                                     tracker["auto_pause_alerted"] = True
                                 else:
@@ -1485,14 +1634,24 @@ def main():
                             "total_inspections": tracker.get("total_inspections", 0) + 1,
                         })
 
-                        if tracker.get("was_in_failure_state") and SEND_RESOLVED_ALERT:
-                            print(f"[✓] {printer_name}: Print cleared / failure resolved. Sending all-clear notice.", flush=True)
-                            send_discord_alert(
-                                title=f"✅ Chamber Clear: {clean_name}",
-                                description=f"Camera frames for **{printer_name}** have returned to normal.",
-                                color=0x00FF00,
-                                printer_name=printer_name
+                        if tracker.get("was_in_failure_state"):
+                            print(f"[✓] {printer_name}: Print cleared / failure resolved.", flush=True)
+                            relayed_resolved = relay_watchdog_event(
+                                "ai_resolved",
+                                printer_name=printer_name,
+                                printer_model=printer_model,
+                                job_name=clean_name,
+                                layer=layer_str,
+                                context_id=tracker.get("context_id", ""),
                             )
+                            if not relayed_resolved and (SEND_RESOLVED_ALERT or should_send_discord_event("ai_resolved")):
+                                send_discord_alert(
+                                    title=f"✅ Chamber Clear: {clean_name}",
+                                    description=f"Camera frames for **{printer_name}** have returned to normal.",
+                                    color=0x00FF00,
+                                    printer_name=printer_name,
+                                    event_key="ai_resolved"
+                                )
                             tracker["was_in_failure_state"] = False
 
                         tracker["consecutive_failures"] = 0

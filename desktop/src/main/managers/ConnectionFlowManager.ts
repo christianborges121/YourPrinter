@@ -1080,6 +1080,29 @@ export class ConnectionFlowManager extends EventEmitter {
       );
 
       if (!connectionResult) {
+        // Auto-detect OpenCreator / Klipper (Moonraker port 7125) when stock FlashForge API is closed
+        const moonrakerReachable = await this.probeMoonraker(detailsWithDefaults.IPAddress, detailsWithDefaults.httpPort);
+        if (moonrakerReachable) {
+          const klipperAdapter = getPrinterAdapterRegistry().getById('klipper');
+          if (klipperAdapter?.connect) {
+            console.log(`[ConnectionFlowManager] Detected Moonraker/OpenCreator at ${detailsWithDefaults.IPAddress}; switching to KlipperBackend`);
+            const klipperResult = await klipperAdapter.connect(detailsWithDefaults, {
+              contextManager: this.contextManager,
+              stateManager: this.connectionStateManager,
+              backendManager: this.backendManager,
+              loadingManager: this.loadingManager,
+            });
+            if (klipperResult.success) {
+              const contextId = this.contextManager.getActiveContextId();
+              if (contextId) {
+                this.updateFlowContext(flowId, contextId);
+              }
+              this.emit('connected', klipperResult.printerDetails ?? detailsWithDefaults);
+              this.endFlow(flowId);
+              return klipperResult;
+            }
+          }
+        }
         throw new Error('Failed to establish connection');
       }
 
@@ -1627,6 +1650,20 @@ export class ConnectionFlowManager extends EventEmitter {
     }
 
     return connectedContexts;
+  }
+
+  /** Probe whether a Moonraker / Klipper / OpenCreator API is reachable on port 7125 */
+  private async probeMoonraker(ipAddress: string, httpPort?: number): Promise<boolean> {
+    if (!ipAddress) return false;
+    const port = httpPort && httpPort !== 8898 ? httpPort : 7125;
+    try {
+      const resp = await fetch(`http://${ipAddress}:${port}/printer/info`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      return resp.ok;
+    } catch {
+      return false;
+    }
   }
 
   /** Dispose of resources */

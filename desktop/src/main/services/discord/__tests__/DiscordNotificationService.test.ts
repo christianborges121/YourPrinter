@@ -20,8 +20,13 @@ type MockDiscordConfig = {
   DiscordUpdateIntervalMinutes: number;
   DiscordNotifyOnStart?: boolean;
   DiscordNotifyOnPause?: boolean;
+  DiscordNotifyOnResume?: boolean;
   DiscordNotifyOnStop?: boolean;
   DiscordNotifyOnError?: boolean;
+  DiscordNotifyOnCooled?: boolean;
+  DiscordNotifyOnAiAlert?: boolean;
+  DiscordNotifyOnAiResolved?: boolean;
+  DiscordNotifyOnWatchdogStartup?: boolean;
   DiscordProgressIntervalPercent?: number;
 };
 
@@ -395,28 +400,35 @@ describe('DiscordNotificationService', () => {
     await Promise.resolve();
     expect(global.fetch).toHaveBeenCalledTimes(5);
 
-    // Error -> printer-error
-    service.updatePrinterStatus('ctx-1', baseStatus('Error', 75));
+    // Resume -> print-resumed
+    service.updatePrinterStatus('ctx-1', baseStatus('Printing', 76));
     await Promise.resolve();
     expect(global.fetch).toHaveBeenCalledTimes(6);
+
+    // Error -> printer-error
+    service.updatePrinterStatus('ctx-1', baseStatus('Error', 76));
+    await Promise.resolve();
+    expect(global.fetch).toHaveBeenCalledTimes(7);
 
     // Stop / return to idle -> idle-transition
     service.updatePrinterStatus('ctx-1', baseStatus('Ready', 0));
     await Promise.resolve();
-    expect(global.fetch).toHaveBeenCalledTimes(7);
+    expect(global.fetch).toHaveBeenCalledTimes(8);
 
     service.dispose();
   });
 
-  it('suppresses start, pause, stop, and error notifications when toggled off', async () => {
+  it('suppresses start, pause, resume, stop, error, and cooled notifications when toggled off', async () => {
     const contextManager = new MockContextManager([createContext('ctx-1')]);
     const service = new DiscordNotificationService(
       new MockConfigManager({
         DiscordUpdateIntervalMinutes: 0,
         DiscordNotifyOnStart: false,
         DiscordNotifyOnPause: false,
+        DiscordNotifyOnResume: false,
         DiscordNotifyOnStop: false,
         DiscordNotifyOnError: false,
+        DiscordNotifyOnCooled: false,
         DiscordProgressIntervalPercent: 0,
       }) as any,
       contextManager as any
@@ -430,12 +442,69 @@ describe('DiscordNotificationService', () => {
     service.updatePrinterStatus('ctx-1', status('Ready'));
     service.updatePrinterStatus('ctx-1', status('Printing'));
     service.updatePrinterStatus('ctx-1', status('Paused'));
+    service.updatePrinterStatus('ctx-1', status('Printing'));
     service.updatePrinterStatus('ctx-1', status('Error'));
     service.updatePrinterStatus('ctx-1', status('Ready'));
     await service.notifyPrintComplete('ctx-1', 'benchy.gcode', 100);
+    await service.notifyPrinterCooled('ctx-1');
     await Promise.resolve();
 
     expect(global.fetch).not.toHaveBeenCalled();
+
+    service.dispose();
+  });
+
+  it('relays AI watchdog events cleanly and respects startup/ai toggles', async () => {
+    const contextManager = new MockContextManager([createContext('ctx-1')]);
+    const service = new DiscordNotificationService(
+      new MockConfigManager({
+        DiscordUpdateIntervalMinutes: 0,
+        DiscordIncludeCameraSnapshots: true,
+        DiscordNotifyOnAiAlert: true,
+        DiscordNotifyOnAiResolved: true,
+        DiscordNotifyOnWatchdogStartup: false,
+      }) as any,
+      contextManager as any
+    );
+
+    service.initialize();
+
+    // Startup is disabled -> should not send
+    const startupSent = await service.notifyWatchdogEvent({
+      type: 'startup',
+      printerCount: 2,
+      printerNames: ['Creator 5 Pro', 'A1 mini'],
+    });
+    expect(startupSent).toBe(false);
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    // AI alert with base64 snapshot -> should send multipart FormData
+    const alertSent = await service.notifyWatchdogEvent({
+      type: 'ai_alert',
+      printerName: 'Creator 5 Pro',
+      printerModel: 'Creator 5 Pro',
+      jobName: 'benchy.gcode',
+      layer: '12 / 100',
+      confidence: 0.72,
+      autoPaused: true,
+      imageBase64: Buffer.from('fake-jpeg-bytes').toString('base64'),
+      contextId: 'ctx-1',
+    });
+    expect(alertSent).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [, alertInit] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(alertInit?.body).toBeInstanceOf(FormData);
+
+    // AI resolved -> should send JSON embed
+    const resolvedSent = await service.notifyWatchdogEvent({
+      type: 'ai_resolved',
+      printerName: 'Creator 5 Pro',
+      jobName: 'benchy.gcode',
+      layer: '13 / 100',
+      contextId: 'ctx-1',
+    });
+    expect(resolvedSent).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
 
     service.dispose();
   });

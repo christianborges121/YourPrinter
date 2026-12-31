@@ -91,8 +91,13 @@ export interface AppConfig {
   readonly DiscordUpdateIntervalMinutes: number;
   readonly DiscordNotifyOnStart: boolean;
   readonly DiscordNotifyOnPause: boolean;
+  readonly DiscordNotifyOnResume: boolean;
   readonly DiscordNotifyOnStop: boolean;
   readonly DiscordNotifyOnError: boolean;
+  readonly DiscordNotifyOnCooled: boolean;
+  readonly DiscordNotifyOnAiAlert: boolean;
+  readonly DiscordNotifyOnAiResolved: boolean;
+  readonly DiscordNotifyOnWatchdogStartup: boolean;
   readonly DiscordProgressIntervalPercent: number;
   readonly WebUIEnabled: boolean;
   readonly WebUIPort: number;
@@ -117,6 +122,8 @@ export interface AppConfig {
   readonly WatchdogConsecutiveRequired: number;
   readonly WatchdogAutoPauseEnabled: boolean;
   readonly WatchdogCheckIntervalSec: number;
+  readonly WatchdogAlertCooldownSec: number;
+  readonly WatchdogOnlyWhilePrinting: boolean;
 }
 
 /**
@@ -139,8 +146,13 @@ export interface MutableAppConfig {
   DiscordUpdateIntervalMinutes: number;
   DiscordNotifyOnStart: boolean;
   DiscordNotifyOnPause: boolean;
+  DiscordNotifyOnResume: boolean;
   DiscordNotifyOnStop: boolean;
   DiscordNotifyOnError: boolean;
+  DiscordNotifyOnCooled: boolean;
+  DiscordNotifyOnAiAlert: boolean;
+  DiscordNotifyOnAiResolved: boolean;
+  DiscordNotifyOnWatchdogStartup: boolean;
   DiscordProgressIntervalPercent: number;
   WebUIEnabled: boolean;
   WebUIPort: number;
@@ -165,6 +177,8 @@ export interface MutableAppConfig {
   WatchdogConsecutiveRequired: number;
   WatchdogAutoPauseEnabled: boolean;
   WatchdogCheckIntervalSec: number;
+  WatchdogAlertCooldownSec: number;
+  WatchdogOnlyWhilePrinting: boolean;
 }
 
 /**
@@ -292,8 +306,13 @@ export const DEFAULT_CONFIG: AppConfig = {
   DiscordUpdateIntervalMinutes: 5,
   DiscordNotifyOnStart: true,
   DiscordNotifyOnPause: true,
+  DiscordNotifyOnResume: true,
   DiscordNotifyOnStop: true,
   DiscordNotifyOnError: true,
+  DiscordNotifyOnCooled: true,
+  DiscordNotifyOnAiAlert: true,
+  DiscordNotifyOnAiResolved: true,
+  DiscordNotifyOnWatchdogStartup: false,
   DiscordProgressIntervalPercent: 0,
   WebUIEnabled: false,
   WebUIPort: 3000,
@@ -318,6 +337,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   WatchdogConsecutiveRequired: 2,
   WatchdogAutoPauseEnabled: true,
   WatchdogCheckIntervalSec: 15,
+  WatchdogAlertCooldownSec: 60,
+  WatchdogOnlyWhilePrinting: true,
 } as const;
 
 /**

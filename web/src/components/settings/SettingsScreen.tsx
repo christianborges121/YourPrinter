@@ -44,8 +44,13 @@ export const SettingsScreen: React.FC = () => {
   const [discordIntervalMinutes, setDiscordIntervalMinutes] = useState<number>(5);
   const [discordNotifyOnStart, setDiscordNotifyOnStart] = useState<boolean>(true);
   const [discordNotifyOnPause, setDiscordNotifyOnPause] = useState<boolean>(true);
+  const [discordNotifyOnResume, setDiscordNotifyOnResume] = useState<boolean>(true);
   const [discordNotifyOnStop, setDiscordNotifyOnStop] = useState<boolean>(true);
   const [discordNotifyOnError, setDiscordNotifyOnError] = useState<boolean>(true);
+  const [discordNotifyOnCooled, setDiscordNotifyOnCooled] = useState<boolean>(true);
+  const [discordNotifyOnAiAlert, setDiscordNotifyOnAiAlert] = useState<boolean>(true);
+  const [discordNotifyOnAiResolved, setDiscordNotifyOnAiResolved] = useState<boolean>(true);
+  const [discordNotifyOnWatchdogStartup, setDiscordNotifyOnWatchdogStartup] = useState<boolean>(false);
   const [discordProgressIntervalPercent, setDiscordProgressIntervalPercent] = useState<number>(0);
   const [discordProgressCustomMode, setDiscordProgressCustomMode] = useState<boolean>(false);
   const [testingDiscord, setTestingDiscord] = useState<boolean>(false);
@@ -80,8 +85,13 @@ export const SettingsScreen: React.FC = () => {
           setDiscordIntervalMinutes(res.updateIntervalMinutes ?? 5);
           setDiscordNotifyOnStart(res.notifyOnStart ?? true);
           setDiscordNotifyOnPause(res.notifyOnPause ?? true);
+          setDiscordNotifyOnResume(res.notifyOnResume ?? true);
           setDiscordNotifyOnStop(res.notifyOnStop ?? true);
           setDiscordNotifyOnError(res.notifyOnError ?? true);
+          setDiscordNotifyOnCooled(res.notifyOnCooled ?? true);
+          setDiscordNotifyOnAiAlert(res.notifyOnAiAlert ?? true);
+          setDiscordNotifyOnAiResolved(res.notifyOnAiResolved ?? true);
+          setDiscordNotifyOnWatchdogStartup(res.notifyOnWatchdogStartup ?? false);
           const progPct = res.progressIntervalPercent ?? 0;
           setDiscordProgressIntervalPercent(progPct);
           setDiscordProgressCustomMode(progPct > 0 && ![10, 20, 25, 50].includes(progPct));
@@ -146,8 +156,13 @@ export const SettingsScreen: React.FC = () => {
         updateIntervalMinutes: Number(discordIntervalMinutes),
         notifyOnStart: discordNotifyOnStart,
         notifyOnPause: discordNotifyOnPause,
+        notifyOnResume: discordNotifyOnResume,
         notifyOnStop: discordNotifyOnStop,
         notifyOnError: discordNotifyOnError,
+        notifyOnCooled: discordNotifyOnCooled,
+        notifyOnAiAlert: discordNotifyOnAiAlert,
+        notifyOnAiResolved: discordNotifyOnAiResolved,
+        notifyOnWatchdogStartup: discordNotifyOnWatchdogStartup,
         progressIntervalPercent: Math.max(0, Math.min(99, Math.floor(Number(discordProgressIntervalPercent) || 0))),
       });
     } catch {
@@ -458,12 +473,51 @@ export const SettingsScreen: React.FC = () => {
               Choose which printer lifecycle events trigger immediate Discord alerts
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {[
               { label: 'Starting', checked: discordNotifyOnStart, setter: setDiscordNotifyOnStart },
               { label: 'Pausing', checked: discordNotifyOnPause, setter: setDiscordNotifyOnPause },
+              { label: 'Resuming', checked: discordNotifyOnResume, setter: setDiscordNotifyOnResume },
               { label: 'Stopping', checked: discordNotifyOnStop, setter: setDiscordNotifyOnStop },
               { label: 'Error', checked: discordNotifyOnError, setter: setDiscordNotifyOnError },
+              { label: 'Cooled Down', checked: discordNotifyOnCooled, setter: setDiscordNotifyOnCooled },
+            ].map((ev) => (
+              <button
+                key={ev.label}
+                type="button"
+                onClick={() => ev.setter(!ev.checked)}
+                className={`flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  ev.checked
+                    ? 'bg-[#5865F2]/15 border-[#5865F2]/50 text-[#F3F4F6]'
+                    : 'bg-[#262626] border-[#2E2E2E] text-[#94A3B8]'
+                }`}
+              >
+                <span>{ev.label}</span>
+                <span
+                  className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                    ev.checked ? 'bg-[#5865F2] border-[#5865F2] text-white' : 'border-[#4B5563]'
+                  }`}
+                >
+                  {ev.checked && <Check size={10} />}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* AI Watchdog Event Triggers */}
+        <div className="flex flex-col gap-2 pt-2 border-t border-[#2E2E2E]/60">
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold text-[#F3F4F6]">AI Guard (Watchdog) Notifications</span>
+            <span className="text-[11px] text-[#94A3B8]">
+              Manage AI failure detection alerts (replaces duplicate watchdog lifecycle alerts)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {[
+              { label: 'Failure Detected', checked: discordNotifyOnAiAlert, setter: setDiscordNotifyOnAiAlert },
+              { label: 'Chamber Clear', checked: discordNotifyOnAiResolved, setter: setDiscordNotifyOnAiResolved },
+              { label: 'Watchdog Online', checked: discordNotifyOnWatchdogStartup, setter: setDiscordNotifyOnWatchdogStartup },
             ].map((ev) => (
               <button
                 key={ev.label}

@@ -57,6 +57,8 @@ interface PrinterContextType {
     auto_pause_enabled?: boolean;
     check_interval_sec?: number;
     consecutive_required?: number;
+    alert_cooldown_sec?: number;
+    watch_only_while_printing?: boolean;
   }) => Promise<boolean>;
   dismissWatchdogAlert: () => Promise<boolean>;
   jogAxis: (axis: string, distance: number) => boolean;
@@ -721,6 +723,8 @@ export const PrinterProvider: React.FC<{ children: React.ReactNode }> = ({ child
       auto_pause_enabled?: boolean;
       check_interval_sec?: number;
       consecutive_required?: number;
+      alert_cooldown_sec?: number;
+      watch_only_while_printing?: boolean;
     }) => {
       const res = await api.updateWatchdogConfig(config, activeContextId || undefined);
       if (res.success) await refreshStatus();

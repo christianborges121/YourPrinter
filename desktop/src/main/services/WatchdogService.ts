@@ -25,6 +25,8 @@ export interface WatchdogStatus {
   total_failures_detected: number;
   printer_status: string;
   check_interval_sec?: number;
+  alert_cooldown_sec?: number;
+  watch_only_while_printing?: boolean;
 }
 
 export interface WatchdogSnapshotItem {
@@ -135,6 +137,9 @@ export class WatchdogService {
             total_failures_detected: Number(data.total_failures_detected || 0),
             printer_status: (data.printer_status as string) || 'idle',
             check_interval_sec: Number(data.check_interval_sec || 15),
+            alert_cooldown_sec: Number(data.alert_cooldown_sec ?? 60),
+            watch_only_while_printing:
+              data.watch_only_while_printing !== undefined ? Boolean(data.watch_only_while_printing) : true,
           };
           this.statusCache.set(key, { status, timestamp: now });
           this.statusCache.set('__default__', { status, timestamp: now });
@@ -183,6 +188,8 @@ export class WatchdogService {
     consecutive_required?: number;
     auto_pause_enabled?: boolean;
     check_interval_sec?: number;
+    alert_cooldown_sec?: number;
+    watch_only_while_printing?: boolean;
   }): Promise<{ success: boolean; config?: unknown; error?: string }> {
     try {
       const resp = await fetch(`${this.baseUrl}/config`, {
@@ -200,6 +207,9 @@ export class WatchdogService {
               consecutive_required: config.consecutive_required ?? entry.status.consecutive_required,
               auto_pause_enabled: config.auto_pause_enabled ?? entry.status.auto_pause_enabled,
               check_interval_sec: config.check_interval_sec ?? entry.status.check_interval_sec,
+              alert_cooldown_sec: config.alert_cooldown_sec ?? entry.status.alert_cooldown_sec,
+              watch_only_while_printing:
+                config.watch_only_while_printing ?? entry.status.watch_only_while_printing,
             },
             timestamp: Date.now(),
           });

@@ -58,6 +58,8 @@ export interface DiscordEmbed {
  * Structure for sending embeds to Discord webhook URL
  */
 export interface DiscordWebhookPayload {
+  /** Optional message text shown alongside embeds (e.g. urgent alert mentions) */
+  readonly content?: string;
   /** Array of embeds (max 10 per webhook) */
   readonly embeds: DiscordEmbed[];
 }
@@ -79,10 +81,20 @@ export interface DiscordServiceConfig {
   readonly notifyOnStart: boolean;
   /** Notify when a print pauses */
   readonly notifyOnPause: boolean;
+  /** Notify when a paused print resumes */
+  readonly notifyOnResume: boolean;
   /** Notify when a print stops / completes / cancels */
   readonly notifyOnStop: boolean;
   /** Notify when a printer enters an error state */
   readonly notifyOnError: boolean;
+  /** Notify when the printer cools down after a print */
+  readonly notifyOnCooled: boolean;
+  /** Notify when AI Watchdog detects a spaghetti / print failure */
+  readonly notifyOnAiAlert: boolean;
+  /** Notify when AI Watchdog chamber alert resolves */
+  readonly notifyOnAiResolved: boolean;
+  /** Notify when AI Watchdog service starts up */
+  readonly notifyOnWatchdogStartup: boolean;
   /** Progress milestone interval in percent (0 = disabled, e.g. 25 -> 25%, 50%, 75%) */
   readonly progressIntervalPercent: number;
 }

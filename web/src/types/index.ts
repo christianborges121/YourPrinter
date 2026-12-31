@@ -26,6 +26,8 @@ export interface WatchdogStatusData {
   total_inspections: number;
   total_failures_detected: number;
   check_interval_sec?: number;
+  alert_cooldown_sec?: number;
+  watch_only_while_printing?: boolean;
   annotated_snapshot_url?: string | null;
   recent_snapshots?: string[];
 }
@@ -141,8 +143,13 @@ export interface DiscordConfigData {
   updateIntervalMinutes: number;
   notifyOnStart: boolean;
   notifyOnPause: boolean;
+  notifyOnResume: boolean;
   notifyOnStop: boolean;
   notifyOnError: boolean;
+  notifyOnCooled: boolean;
+  notifyOnAiAlert: boolean;
+  notifyOnAiResolved: boolean;
+  notifyOnWatchdogStartup: boolean;
   progressIntervalPercent: number;
 }
 

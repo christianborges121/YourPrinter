@@ -21,8 +21,13 @@ export function registerNotificationRoutes(router: Router, deps: RouteDependenci
         updateIntervalMinutes: config.DiscordUpdateIntervalMinutes ?? 5,
         notifyOnStart: config.DiscordNotifyOnStart ?? true,
         notifyOnPause: config.DiscordNotifyOnPause ?? true,
+        notifyOnResume: config.DiscordNotifyOnResume ?? true,
         notifyOnStop: config.DiscordNotifyOnStop ?? true,
         notifyOnError: config.DiscordNotifyOnError ?? true,
+        notifyOnCooled: config.DiscordNotifyOnCooled ?? true,
+        notifyOnAiAlert: config.DiscordNotifyOnAiAlert ?? true,
+        notifyOnAiResolved: config.DiscordNotifyOnAiResolved ?? true,
+        notifyOnWatchdogStartup: config.DiscordNotifyOnWatchdogStartup ?? false,
         progressIntervalPercent: config.DiscordProgressIntervalPercent ?? 0,
       });
     } catch (error) {
@@ -41,8 +46,13 @@ export function registerNotificationRoutes(router: Router, deps: RouteDependenci
         updateIntervalMinutes,
         notifyOnStart,
         notifyOnPause,
+        notifyOnResume,
         notifyOnStop,
         notifyOnError,
+        notifyOnCooled,
+        notifyOnAiAlert,
+        notifyOnAiResolved,
+        notifyOnWatchdogStartup,
         progressIntervalPercent,
       } = req.body || {};
       const updates: Record<string, any> = {};
@@ -65,11 +75,26 @@ export function registerNotificationRoutes(router: Router, deps: RouteDependenci
       if (typeof notifyOnPause === 'boolean') {
         updates.DiscordNotifyOnPause = notifyOnPause;
       }
+      if (typeof notifyOnResume === 'boolean') {
+        updates.DiscordNotifyOnResume = notifyOnResume;
+      }
       if (typeof notifyOnStop === 'boolean') {
         updates.DiscordNotifyOnStop = notifyOnStop;
       }
       if (typeof notifyOnError === 'boolean') {
         updates.DiscordNotifyOnError = notifyOnError;
+      }
+      if (typeof notifyOnCooled === 'boolean') {
+        updates.DiscordNotifyOnCooled = notifyOnCooled;
+      }
+      if (typeof notifyOnAiAlert === 'boolean') {
+        updates.DiscordNotifyOnAiAlert = notifyOnAiAlert;
+      }
+      if (typeof notifyOnAiResolved === 'boolean') {
+        updates.DiscordNotifyOnAiResolved = notifyOnAiResolved;
+      }
+      if (typeof notifyOnWatchdogStartup === 'boolean') {
+        updates.DiscordNotifyOnWatchdogStartup = notifyOnWatchdogStartup;
       }
       if (
         typeof progressIntervalPercent === 'number' &&

@@ -42,6 +42,8 @@ class WatchdogStatusData {
   final int consecutiveFailures;
   final int consecutiveRequired;
   final int checkIntervalSec;
+  final int alertCooldownSec;
+  final bool watchOnlyWhilePrinting;
   final String? activeJob;
 
   const WatchdogStatusData({
@@ -54,6 +56,8 @@ class WatchdogStatusData {
     this.consecutiveFailures = 0,
     this.consecutiveRequired = 2,
     this.checkIntervalSec = 15,
+    this.alertCooldownSec = 60,
+    this.watchOnlyWhilePrinting = true,
     this.activeJob,
   });
 
@@ -68,6 +72,8 @@ class WatchdogStatusData {
       consecutiveFailures: (json['consecutive_failures'] as num?)?.toInt() ?? 0,
       consecutiveRequired: (json['consecutive_required'] as num?)?.toInt() ?? 2,
       checkIntervalSec: (json['check_interval_sec'] as num?)?.toInt() ?? 15,
+      alertCooldownSec: (json['alert_cooldown_sec'] as num?)?.toInt() ?? 60,
+      watchOnlyWhilePrinting: json['watch_only_while_printing'] as bool? ?? true,
       activeJob: json['active_job'] as String?,
     );
   }
@@ -83,6 +89,8 @@ class WatchdogStatusData {
       'consecutive_failures': consecutiveFailures,
       'consecutive_required': consecutiveRequired,
       'check_interval_sec': checkIntervalSec,
+      'alert_cooldown_sec': alertCooldownSec,
+      'watch_only_while_printing': watchOnlyWhilePrinting,
       if (activeJob != null) 'active_job': activeJob,
     };
   }

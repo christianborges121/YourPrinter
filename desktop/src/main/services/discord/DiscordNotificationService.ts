@@ -59,6 +59,11 @@ type DiscordPrinterState = 'idle' | 'printing' | 'paused' | 'error' | 'preparing
 interface DiscordWebhookRequest {
   readonly payload: DiscordWebhookPayload;
   readonly contextId?: string;
+  readonly snapshotOverride?: {
+    readonly bytes: Uint8Array;
+    readonly contentType: string;
+    readonly filename: string;
+  };
 }
 
 /**
@@ -246,8 +251,13 @@ export class DiscordNotificationService extends EventEmitter {
       updateIntervalMinutes: config.DiscordUpdateIntervalMinutes ?? 5,
       notifyOnStart: config.DiscordNotifyOnStart ?? true,
       notifyOnPause: config.DiscordNotifyOnPause ?? true,
+      notifyOnResume: config.DiscordNotifyOnResume ?? true,
       notifyOnStop: config.DiscordNotifyOnStop ?? true,
       notifyOnError: config.DiscordNotifyOnError ?? true,
+      notifyOnCooled: config.DiscordNotifyOnCooled ?? true,
+      notifyOnAiAlert: config.DiscordNotifyOnAiAlert ?? true,
+      notifyOnAiResolved: config.DiscordNotifyOnAiResolved ?? true,
+      notifyOnWatchdogStartup: config.DiscordNotifyOnWatchdogStartup ?? false,
       progressIntervalPercent: config.DiscordProgressIntervalPercent ?? 0,
     };
   }
@@ -268,8 +278,13 @@ export class DiscordNotificationService extends EventEmitter {
     const eventConfigChanged =
       this.currentConfig.notifyOnStart !== newConfig.notifyOnStart ||
       this.currentConfig.notifyOnPause !== newConfig.notifyOnPause ||
+      this.currentConfig.notifyOnResume !== newConfig.notifyOnResume ||
       this.currentConfig.notifyOnStop !== newConfig.notifyOnStop ||
       this.currentConfig.notifyOnError !== newConfig.notifyOnError ||
+      this.currentConfig.notifyOnCooled !== newConfig.notifyOnCooled ||
+      this.currentConfig.notifyOnAiAlert !== newConfig.notifyOnAiAlert ||
+      this.currentConfig.notifyOnAiResolved !== newConfig.notifyOnAiResolved ||
+      this.currentConfig.notifyOnWatchdogStartup !== newConfig.notifyOnWatchdogStartup ||
       this.currentConfig.progressIntervalPercent !== newConfig.progressIntervalPercent;
 
     if (!timerConfigChanged && !eventConfigChanged) {
@@ -469,7 +484,15 @@ export class DiscordNotificationService extends EventEmitter {
       }
     }
 
-    // 2. Print Paused
+    // 2. Print Resumed (from paused back to printing)
+    if (previousState === 'paused' && currentState === 'printing') {
+      if (this.currentConfig.notifyOnResume) {
+        console.log(`[DiscordNotificationService] Detected print resume for context ${contextId}`);
+        void this.sendEventStatusNotification(contextId, status, '▶️ Print Resumed', 'print-resumed');
+      }
+    }
+
+    // 3. Print Paused
     if (previousState !== 'unknown' && previousState !== 'paused' && currentState === 'paused') {
       if (this.currentConfig.notifyOnPause) {
         console.log(`[DiscordNotificationService] Detected print pause for context ${contextId}`);
@@ -477,7 +500,7 @@ export class DiscordNotificationService extends EventEmitter {
       }
     }
 
-    // 3. Printer Error
+    // 4. Printer Error
     if (previousState !== 'unknown' && previousState !== 'error' && currentState === 'error') {
       if (this.currentConfig.notifyOnError) {
         console.log(`[DiscordNotificationService] Detected error state for context ${contextId}`);
@@ -485,7 +508,7 @@ export class DiscordNotificationService extends EventEmitter {
       }
     }
 
-    // 4. Print Stopped / Returned to Idle
+    // 5. Print Stopped / Returned to Idle
     if (previousState !== 'unknown' && previousState !== 'idle' && currentState === 'idle') {
       this.lastProgressMilestone.delete(contextId);
       if (this.currentConfig.notifyOnStop) {
@@ -494,7 +517,7 @@ export class DiscordNotificationService extends EventEmitter {
       }
     }
 
-    // 5. Percentage-based progress milestones (e.g., 25%, 50%, 75%)
+    // 6. Percentage-based progress milestones (e.g., 25%, 50%, 75%)
     const interval = this.currentConfig.progressIntervalPercent;
     if (currentState === 'printing' && interval > 0 && status.currentJob?.progress) {
       const rawPct = status.currentJob.progress.percentage;
@@ -709,7 +732,7 @@ export class DiscordNotificationService extends EventEmitter {
    * Called by external systems when printer has cooled down
    */
   public async notifyPrinterCooled(contextId: string): Promise<void> {
-    if (!this.currentConfig.enabled || !this.currentConfig.webhookUrl) {
+    if (!this.currentConfig.enabled || !this.currentConfig.webhookUrl || !this.currentConfig.notifyOnCooled) {
       return;
     }
 
@@ -738,6 +761,131 @@ export class DiscordNotificationService extends EventEmitter {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error(`[DiscordNotificationService] Failed to send printer cooled notification: ${errorMessage}`);
+    }
+  }
+
+  /**
+   * Relay AI Guard (Watchdog) event notifications through YourPrinter's unified Discord pipeline
+   */
+  public async notifyWatchdogEvent(event: {
+    type: 'ai_alert' | 'ai_resolved' | 'startup';
+    printerName?: string;
+    printerModel?: string;
+    jobName?: string;
+    layer?: string;
+    confidence?: number;
+    autoPaused?: boolean;
+    printerCount?: number;
+    printerNames?: string[];
+    imageBase64?: string;
+    contextId?: string;
+  }): Promise<boolean> {
+    if (!this.currentConfig.enabled || !this.currentConfig.webhookUrl) {
+      return false;
+    }
+
+    if (event.type === 'ai_alert' && !this.currentConfig.notifyOnAiAlert) {
+      return false;
+    }
+    if (event.type === 'ai_resolved' && !this.currentConfig.notifyOnAiResolved) {
+      return false;
+    }
+    if (event.type === 'startup' && !this.currentConfig.notifyOnWatchdogStartup) {
+      return false;
+    }
+
+    const printerLabel = event.printerName || '3D Printer';
+    const modelSuffix = event.printerModel ? ` (${event.printerModel})` : '';
+    let payload: DiscordWebhookPayload;
+    let snapshotOverride: DiscordWebhookRequest['snapshotOverride'];
+
+    if (event.type === 'startup') {
+      const count = event.printerCount ?? event.printerNames?.length ?? 0;
+      const namesStr = event.printerNames && event.printerNames.length > 0 ? event.printerNames.join(', ') : printerLabel;
+      payload = {
+        embeds: [
+          {
+            title: '🟢 Watchdog Online',
+            description: `AI failure monitoring active for **${count} printer(s)**: \`${namesStr}\`.`,
+            color: 0x00ff00,
+            timestamp: new Date().toISOString(),
+            fields: [
+              { name: 'Fleet', value: `${count} printer(s)`, inline: true },
+              { name: 'AI Guard', value: 'Active', inline: true },
+            ],
+          },
+        ],
+      };
+    } else if (event.type === 'ai_resolved') {
+      payload = {
+        embeds: [
+          {
+            title: `✅ Chamber Clear: ${event.jobName || printerLabel}`,
+            description: `Camera frames for **${printerLabel}** have returned to normal.`,
+            color: 0x00ff00,
+            timestamp: new Date().toISOString(),
+            fields: [
+              { name: 'Printer', value: `${printerLabel}${modelSuffix}`, inline: true },
+              ...(event.layer ? [{ name: 'Layer', value: event.layer, inline: true }] : []),
+            ],
+          },
+        ],
+      };
+    } else {
+      const confPct = Math.round((event.confidence ?? 0) * 100);
+      const pauseNote = event.autoPaused ? '\n• **Action:** Print Safely Auto-Paused' : '';
+      payload = {
+        content: `🚨 **Attention: ${printerLabel}**`,
+        embeds: [
+          {
+            title: `🚨 Issue Detected: ${event.jobName || printerLabel}`,
+            description:
+              `Potential failure detected (**${confPct}% confidence**).\n` +
+              `• **Printer:** \`${printerLabel}\`${modelSuffix}\n` +
+              `• **Layer:** \`${event.layer || '--'}\`` +
+              `${pauseNote}\n` +
+              'Please inspect your print chamber!',
+            color: 0xff0000,
+            timestamp: new Date().toISOString(),
+            fields: [
+              { name: 'Printer', value: printerLabel, inline: true },
+              { name: 'Confidence', value: `${confPct}%`, inline: true },
+              ...(event.layer ? [{ name: 'Layer', value: event.layer, inline: true }] : []),
+            ],
+          },
+        ],
+      };
+
+      if (event.imageBase64) {
+        try {
+          const bytes = new Uint8Array(Buffer.from(event.imageBase64, 'base64'));
+          if (bytes.byteLength > 0) {
+            snapshotOverride = {
+              bytes,
+              contentType: 'image/jpeg',
+              filename: 'detection.jpg',
+            };
+          }
+        } catch {
+          // Ignore malformed base64 snapshot
+        }
+      }
+    }
+
+    try {
+      await this.sendWebhook({
+        payload,
+        contextId: event.contextId,
+        snapshotOverride,
+      });
+      console.log(`[DiscordNotificationService] Relayed watchdog ${event.type} notification for ${printerLabel}`);
+      this.emit('notification-sent', { contextId: event.contextId, type: event.type });
+      return true;
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error(`[DiscordNotificationService] Failed watchdog ${event.type} notification: ${errorMessage}`);
+      this.emit('notification-failed', { contextId: event.contextId, error: errorMessage });
+      return false;
     }
   }
 
@@ -944,7 +1092,10 @@ export class DiscordNotificationService extends EventEmitter {
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
     try {
-      const snapshot = await this.resolveSnapshotAttachment(request.contextId);
+      const snapshot =
+        request.snapshotOverride && this.currentConfig.includeCameraSnapshots
+          ? request.snapshotOverride
+          : await this.resolveSnapshotAttachment(request.contextId);
       const response = await fetch(
         this.currentConfig.webhookUrl,
         snapshot
@@ -989,6 +1140,7 @@ export class DiscordNotificationService extends EventEmitter {
   ): FormData {
     const formData = new FormData();
     const payloadWithImage: DiscordWebhookPayload = {
+      ...(payload.content ? { content: payload.content } : {}),
       embeds: payload.embeds.map((embed, index) =>
         index === 0
           ? {

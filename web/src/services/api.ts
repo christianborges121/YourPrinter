@@ -345,6 +345,8 @@ class ApiClient {
       auto_pause_enabled?: boolean;
       check_interval_sec?: number;
       consecutive_required?: number;
+      alert_cooldown_sec?: number;
+      watch_only_while_printing?: boolean;
     },
     contextId?: string
   ): Promise<{ success: boolean }> {
@@ -409,8 +411,13 @@ class ApiClient {
     updateIntervalMinutes?: number;
     notifyOnStart?: boolean;
     notifyOnPause?: boolean;
+    notifyOnResume?: boolean;
     notifyOnStop?: boolean;
     notifyOnError?: boolean;
+    notifyOnCooled?: boolean;
+    notifyOnAiAlert?: boolean;
+    notifyOnAiResolved?: boolean;
+    notifyOnWatchdogStartup?: boolean;
     progressIntervalPercent?: number;
   }): Promise<{ success: boolean; message?: string }> {
     return this.request('/api/notifications/discord', {

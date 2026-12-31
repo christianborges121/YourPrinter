@@ -28,6 +28,8 @@ export const WatchdogModal: React.FC<WatchdogModalProps> = ({ isOpen, onClose })
   const [autoPause, setAutoPause] = useState<boolean>(true);
   const [intervalSec, setIntervalSec] = useState<number>(15);
   const [consecutiveRequired, setConsecutiveRequired] = useState<number>(2);
+  const [alertCooldownSec, setAlertCooldownSec] = useState<number>(60);
+  const [watchOnlyWhilePrinting, setWatchOnlyWhilePrinting] = useState<boolean>(true);
   const [snapshotKey, setSnapshotKey] = useState<number>(Date.now());
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -38,6 +40,8 @@ export const WatchdogModal: React.FC<WatchdogModalProps> = ({ isOpen, onClose })
       setAutoPause(watchdog.auto_pause_enabled ?? true);
       setIntervalSec(watchdog.check_interval_sec ?? 15);
       setConsecutiveRequired(watchdog.consecutive_required ?? 2);
+      setAlertCooldownSec(watchdog.alert_cooldown_sec ?? 60);
+      setWatchOnlyWhilePrinting(watchdog.watch_only_while_printing ?? true);
     }
   }, [watchdog, isOpen]);
 
@@ -49,6 +53,8 @@ export const WatchdogModal: React.FC<WatchdogModalProps> = ({ isOpen, onClose })
         auto_pause_enabled: autoPause,
         check_interval_sec: intervalSec,
         consecutive_required: consecutiveRequired,
+        alert_cooldown_sec: alertCooldownSec,
+        watch_only_while_printing: watchOnlyWhilePrinting,
       });
       if (ok) {
         setSavedSuccess(true);
@@ -365,6 +371,51 @@ export const WatchdogModal: React.FC<WatchdogModalProps> = ({ isOpen, onClose })
             <span className="text-[10px] font-mono text-[#94A3B8]">
               ~{consecutiveRequired * intervalSec}s confirmation
             </span>
+          </div>
+        </div>
+
+        {/* Alert Cooldown & Idle Gating */}
+        <div className="flex flex-col gap-3 p-3.5 rounded-xl bg-[#262626]/60 border border-[#2E2E2E]">
+          <div className="flex items-center justify-between">
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold text-[#F3F4F6]">Monitor Only While Printing</span>
+              <span className="text-[11px] text-[#94A3B8]">
+                Suspend camera inference when all printers are idle
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWatchOnlyWhilePrinting(!watchOnlyWhilePrinting)}
+              className={`w-11 h-6 rounded-full transition-colors relative focus:outline-none p-0.5 shrink-0 ${
+                watchOnlyWhilePrinting ? 'bg-[#00AE42]' : 'bg-[#383838]'
+              }`}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                  watchOnlyWhilePrinting ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-[#2E2E2E]/60">
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold text-[#F3F4F6]">Alert Cooldown</span>
+              <span className="text-[11px] text-[#94A3B8]">
+                Minimum seconds between repeated AI failure alerts
+              </span>
+            </div>
+            <select
+              value={alertCooldownSec}
+              onChange={(e) => setAlertCooldownSec(Number(e.target.value))}
+              className="bg-[#1E1E1E] border border-[#2E2E2E] text-xs text-[#F3F4F6] rounded-lg px-3 py-1.5 outline-none"
+            >
+              <option value={30}>30s</option>
+              <option value={60}>60s (1m)</option>
+              <option value={120}>120s (2m)</option>
+              <option value={300}>300s (5m)</option>
+              <option value={600}>600s (10m)</option>
+            </select>
           </div>
         </div>
 

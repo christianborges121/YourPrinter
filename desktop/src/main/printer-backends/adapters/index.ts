@@ -10,3 +10,4 @@ export * from './builtins/Adventurer5MProAdapter.js';
 export * from './builtins/BambuA1MiniAdapter.js';
 export * from './builtins/Creator5ProAdapter.js';
 export * from './builtins/GenericLegacyAdapter.js';
+export * from './builtins/KlipperAdapter.js';

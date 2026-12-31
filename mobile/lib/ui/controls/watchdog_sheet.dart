@@ -20,6 +20,8 @@ class _WatchdogSheetState extends ConsumerState<WatchdogSheet> {
   bool _autoPause = true;
   int _checkIntervalSec = 15;
   int _consecutiveRequired = 2;
+  int _alertCooldownSec = 60;
+  bool _watchOnlyWhilePrinting = true;
   List<WatchdogSnapshotItem> _snapshots = [];
   bool _loadingSnapshots = false;
   String? _selectedSnapshotFilename;
@@ -33,6 +35,8 @@ class _WatchdogSheetState extends ConsumerState<WatchdogSheet> {
       _autoPause = watchdog.autoPauseEnabled;
       _checkIntervalSec = watchdog.checkIntervalSec;
       _consecutiveRequired = watchdog.consecutiveRequired;
+      _alertCooldownSec = watchdog.alertCooldownSec;
+      _watchOnlyWhilePrinting = watchdog.watchOnlyWhilePrinting;
     }
     _fetchSnapshots();
   }
@@ -304,6 +308,79 @@ class _WatchdogSheetState extends ConsumerState<WatchdogSheet> {
                             autoPause: _autoPause,
                             checkIntervalSec: _checkIntervalSec,
                             consecutiveRequired: val,
+                            alertCooldownSec: _alertCooldownSec,
+                            watchOnlyWhilePrinting: _watchOnlyWhilePrinting,
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Monitor Only While Printing Switch
+            SwitchListTile(
+              title: const Text('Monitor Only While Printing', style: TextStyle(fontSize: 13)),
+              subtitle: const Text('Suspend camera inference when all printers are idle', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              value: _watchOnlyWhilePrinting,
+              activeThumbColor: AppColors.accentGreen,
+              contentPadding: EdgeInsets.zero,
+              onChanged: (val) {
+                setState(() => _watchOnlyWhilePrinting = val);
+                printerService.updateWatchdogConfig(
+                  threshold: _threshold,
+                  autoPause: _autoPause,
+                  checkIntervalSec: _checkIntervalSec,
+                  consecutiveRequired: _consecutiveRequired,
+                  alertCooldownSec: _alertCooldownSec,
+                  watchOnlyWhilePrinting: val,
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+
+            // Alert Cooldown Dropdown
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Alert Cooldown', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Text('Minimum delay between repeated AI failure alerts', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value: [30, 60, 120, 300, 600].contains(_alertCooldownSec) ? _alertCooldownSec : 60,
+                      dropdownColor: AppColors.surfaceSecondary,
+                      isDense: true,
+                      items: const [
+                        DropdownMenuItem(value: 30, child: Text('30 sec', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: 60, child: Text('60 sec (1 min)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: 120, child: Text('120 sec (2 min)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: 300, child: Text('300 sec (5 min)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: 600, child: Text('600 sec (10 min)', style: TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => _alertCooldownSec = val);
+                          printerService.updateWatchdogConfig(
+                            threshold: _threshold,
+                            autoPause: _autoPause,
+                            checkIntervalSec: _checkIntervalSec,
+                            consecutiveRequired: _consecutiveRequired,
+                            alertCooldownSec: val,
+                            watchOnlyWhilePrinting: _watchOnlyWhilePrinting,
                           );
                         }
                       },

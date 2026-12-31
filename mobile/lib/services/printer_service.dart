@@ -426,6 +426,8 @@ class PrinterService {
     required bool autoPause,
     int? checkIntervalSec,
     int? consecutiveRequired,
+    int? alertCooldownSec,
+    bool? watchOnlyWhilePrinting,
   }) async {
     final payload = <String, dynamic>{
       'threshold': threshold,
@@ -436,6 +438,12 @@ class PrinterService {
     }
     if (consecutiveRequired != null) {
       payload['consecutive_required'] = consecutiveRequired;
+    }
+    if (alertCooldownSec != null) {
+      payload['alert_cooldown_sec'] = alertCooldownSec;
+    }
+    if (watchOnlyWhilePrinting != null) {
+      payload['watch_only_while_printing'] = watchOnlyWhilePrinting;
     }
     final res = await apiClient.post(
       ApiEndpoints.watchdogConfig,

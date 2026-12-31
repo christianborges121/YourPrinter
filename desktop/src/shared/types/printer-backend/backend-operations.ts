@@ -24,7 +24,7 @@ import { MaterialStationStatus, PrinterFeatureSet } from './printer-features.js'
 /**
  * Known built-in printer model identifiers
  */
-export type KnownPrinterModelType = 'generic-legacy' | 'adventurer-5m' | 'adventurer-5m-pro' | 'ad5x' | 'bambu-a1-mini';
+export type KnownPrinterModelType = 'generic-legacy' | 'adventurer-5m' | 'adventurer-5m-pro' | 'ad5x' | 'bambu-a1-mini' | 'klipper';
 
 /**
  * Extensible printer model type: supports known built-ins and any custom adapter model identifier

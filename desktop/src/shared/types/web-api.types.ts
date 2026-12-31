@@ -95,6 +95,9 @@ export interface WatchdogStatusData {
   auto_pause_triggered: boolean;
   total_inspections: number;
   total_failures_detected: number;
+  check_interval_sec?: number;
+  alert_cooldown_sec?: number;
+  watch_only_while_printing?: boolean;
 }
 
 export interface PrinterStatusData {

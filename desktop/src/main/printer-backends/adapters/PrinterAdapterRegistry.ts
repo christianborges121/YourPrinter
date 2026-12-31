@@ -21,6 +21,7 @@ import { Adventurer5MProAdapter } from './builtins/Adventurer5MProAdapter.js';
 import { BambuA1MiniAdapter } from './builtins/BambuA1MiniAdapter.js';
 import { Creator5ProAdapter } from './builtins/Creator5ProAdapter.js';
 import { GenericLegacyAdapter } from './builtins/GenericLegacyAdapter.js';
+import { KlipperAdapter } from './builtins/KlipperAdapter.js';
 import type { PrinterAdapter } from './PrinterAdapter.js';
 
 export class PrinterAdapterRegistry {
@@ -52,6 +53,7 @@ export class PrinterAdapterRegistry {
   private registerBuiltinAdapters(): void {
     // Specific non-FlashForge protocols first
     this.registerInternal(new BambuA1MiniAdapter());
+    this.registerInternal(new KlipperAdapter());
 
     // Specific modern FlashForge models
     this.registerInternal(new Creator5ProAdapter());

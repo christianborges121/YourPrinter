@@ -791,8 +791,8 @@ export function registerContextRoutes(router: Router, deps: RouteDependencies): 
         return res.status(400).json({ success: false, error: `Printer "${saved.Name}" is disabled. Enable it in Settings first.` });
       }
 
-      const isBambu = /bambu|a1\s*mini/i.test(saved.printerModel || '');
-      const connectResult = isBambu
+      const savedAdapter = getPrinterAdapterRegistry().findMatchingAdapter(saved.printerModel || '');
+      const connectResult = savedAdapter?.connect
         ? await deps.connectionManager.connectWithSavedDetails(saved)
         : await deps.connectionManager.connectDirectlyToIP(saved.IPAddress);
       if (!connectResult.success) {
@@ -865,8 +865,8 @@ export function registerContextRoutes(router: Router, deps: RouteDependencies): 
 
       // 2. If no existing context, connect to the printer
       if (saved) {
-        const isBambu = /bambu|a1\s*mini/i.test(saved.printerModel || '');
-        const connectResult = isBambu
+        const savedAdapter = getPrinterAdapterRegistry().findMatchingAdapter(saved.printerModel || '');
+        const connectResult = savedAdapter?.connect
           ? await deps.connectionManager.connectWithSavedDetails(saved)
           : await deps.connectionManager.connectDirectlyToIP(saved.IPAddress);
         if (connectResult.success) {
